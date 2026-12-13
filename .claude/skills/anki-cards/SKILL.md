@@ -1,0 +1,185 @@
+---
+name: anki-cards
+description: This skill should be used when the user asks to "make Anki cards", "add these words to Anki", "create flashcards from this list", or provides a file of foreign-language words and phrases to study. One-stop flow for Spanish, French and Portuguese - scrapes dictionaries (WordReference, SpanishDict, Larousse, Michaelis, Semanticar, Linguee) for words, explains phrases with AI, adds Tatoeba/AI example sentences, Forvo/TTS audio and Wikimedia pictures for concrete nouns, previews, then creates the notes directly in Anki via AnkiConnect.
+argument-hint: <word-list-file> [es|fr|pt]
+---
+
+# Anki Cards
+
+Turn a file of words and phrases (one per line, one language) into finished
+notes in the user's Anki deck. **Python does almost everything.** Claude's
+part is small and specific:
+- answer the duplicate question
+- write `ai_results.json` from `ai_tasks.json`
+- show the preview
+
+Do **not** read `items.json` or `cards.json`, and do not print scraped content:
+the scripts summarize what matters, and reading those files wastes tokens.
+
+Paths below are relative to the repo root. Run each command as its own Bash
+call. Set these variables:
+
+```bash
+PY=.claude/skills/anki-cards/.venv/bin/python
+S=.claude/skills/anki-cards/scripts
+```
+
+Work files go in `output/anki-cards/<input-stem>/`, where `<input-stem>` is the
+input file name without its extension. Every step can be resumed: after a stop,
+rerun the same command.
+
+## Step 0: Setup (idempotent)
+
+```bash
+.claude/skills/anki-cards/scripts/setup.sh
+```
+
+Anki must be open with AnkiConnect installed.
+
+## Step 1: Language
+
+Read the first ~10 lines of the input file. If the user didn't give the
+language, identify it. Supported: `es` (Spanish → deck `Español`), `fr`
+(French → `Français`), `pt` (Brazilian Portuguese → `Português`). For anything
+else, stop and tell the user.
+
+## Step 2: Prepare (deterministic)
+
+```bash
+$PY $S/prepare.py <input-file> --lang <code>
+```
+
+The script:
+- checks the deck and note type
+- finds lines already in the deck
+- runs a health check on each dictionary
+- scrapes every line and classifies it:
+  - **word**: a dictionary returned a matching headword (this includes set
+    expressions like `echar a perder`)
+  - **phrase**: no dictionary had it
+- adds Tatoeba sentences when dictionaries give fewer than 2
+- decides which noun meanings get a picture (WordNet)
+
+Exit codes:
+- **2 (duplicates):** the script lists lines already in the deck, with a preview
+  of each existing card. **Ask the user** what to do for each line:
+  - `skip`
+  - `update`: replace the existing note's fields
+  - `add`: add a second note anyway
+
+  The user may give one answer for all of them. Write the answers as
+  `{"<line>": "skip|update|add"}` to `output/anki-cards/<stem>/decisions.json`
+  and rerun with `--decisions output/anki-cards/<stem>/decisions.json`.
+- **3 (blocked):** a site is rate-limiting or unreachable. Progress is saved.
+  Tell the user which source it is. Don't work around it. Rerun later.
+- **4 (unhealthy):** a source returned nothing for a known-good word, so its
+  scraper is probably broken by a site change. Tell the user and offer to fix
+  the scraper in `scripts/scrapers/`. Use `--skip-health` only if the user says
+  to.
+
+## Step 3: AI tasks (the only token-heavy step)
+
+Read `output/anki-cards/<stem>/ai_tasks.json`:
+
+```json
+{"language": "español",
+ "phrases":   ["line", ...],
+ "sentences": [{"word": "...", "gloss": "English meaning(s)", "need": 2}, ...],
+ "images":    [{"word": "...", "term": "English noun"}, ...]}
+```
+
+Write `output/anki-cards/<stem>/ai_results.json` in **one** Write call:
+
+```json
+{"phrases":   {"<line>": {"explanation": "...", "examples": ["s1", "s2", "s3", "s4", "s5"]}},
+ "sentences": {"<word>": ["s1", "s2"]},
+ "images":    {"<word>|<term>": true}}
+```
+
+**phrases.** For each phrase, write an explanation **entirely in the target
+language** (no English) covering:
+1. meaning
+2. register (formal / informal / colloquial / vulgar…)
+3. frequency
+4. specific regional use (e.g. "Usado principalmente no Brasil, especialmente
+   no Sudeste")
+5. connotation or cultural note
+
+Then write 5 natural, varied example sentences in the target language. If you
+are not confident about a phrase (obscure slang, an unclear regional
+expression), WebSearch it first, e.g. `"{phrase}" español significado uso`. If
+it is still unknown, write a short warning in the target language as the
+explanation, e.g. `⚠️ Expresión no encontrada…`, with `"examples": []`.
+
+**sentences.** For each word, write `need` natural sentences in the target
+language that use the word in the meaning(s) given in `gloss`.
+
+**images.** `true` only if a picture of the English `term` would clearly help
+remember the word (a concrete, picturable thing). Otherwise `false`.
+
+Keep it compact: no commentary, and don't echo the tasks back.
+
+## Step 4: Build (deterministic)
+
+```bash
+$PY $S/build.py <input-file>
+```
+
+The script:
+- fetches audio: Forvo first; Piper or macOS `say` only if Forvo has no
+  recording; a clip already in Anki's media is reused
+- fetches Wikimedia pictures, one per concrete meaning, up to 3
+- renders the cards
+- writes `cards.json` and `preview.html`
+
+Card layout:
+- **Front:** the word or phrase
+- **Back:** dictionary meanings with translations, Linguee line, pictures,
+  audio, definitions in the target language, expressions, source links
+- **Examples:** sentences in the target language only
+
+Exit code 3 means Forvo or Wikimedia is rate-limiting. Progress is saved; tell
+the user and stop. **Never** switch to TTS just because Forvo is blocking.
+
+## Step 5: Preview → user approval
+
+1. Open the preview: `open output/anki-cards/<stem>/preview.html`
+2. Give a short summary from the build output: word and phrase counts, audio
+   sources, pictures, and any `! no picture` warnings.
+3. Ask the user to approve, or to point out fixes.
+
+Fixes go in `ai_results.json`, followed by a rebuild of only those lines:
+- **Picture:** set `"<word>|<term>"` to `false` (remove it), a different search
+  term (`"modelling clay"`), or a direct image URL.
+- **Phrase text or sentences:** edit the entry.
+
+Then rebuild:
+
+```bash
+$PY $S/build.py <input-file> --rebuild "<line>" [--rebuild "<line2>"]
+```
+
+## Step 6: Push (only after the user approves)
+
+```bash
+$PY $S/push.py <input-file>
+```
+
+The script:
+- uploads media
+- adds notes to the deck with the `anki-cards` tag
+- updates notes for lines the user marked `update`; the old fields go to
+  `push_log.jsonl` so the change can be undone
+
+It is idempotent. Report the counts.
+
+## Notes
+
+- The scrapers in `scripts/scrapers/` are copied from
+  [anki-lingo](https://github.com/TBarmak/anki-lingo). `http_client.fetch` is
+  changed to raise `SourceBlocked` on 403/429/503 or a network error, so a run
+  stops instead of quietly producing thin cards.
+- The Piper voices come from the local `ai-language-tutor` checkout. Override
+  the location with the `PIPER_PYTHON` and `PIPER_VOICES` env vars.
+- To add a language, add an entry to `LANGS` in `scripts/common.py`: deck, note
+  type, Tatoeba code, Forvo regions, voices, sources and a health-check word.
