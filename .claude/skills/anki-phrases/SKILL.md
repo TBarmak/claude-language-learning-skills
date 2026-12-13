@@ -191,6 +191,14 @@ The script prints per-phrase progress (`✓ forvo` / `✓ piper` / `✓ say` / `
 audio`) and a summary of how many came from each source. It is idempotent:
 existing mp3s are reused, and re-running never duplicates the audio tag.
 
+**Rate limiting.** If Forvo blocks requests (HTTP 403/429/503 that persist
+after retries) or is unreachable, the script does **not** fall back to TTS —
+that would quietly swap human recordings for AI audio. It saves progress to the
+CSV, prints `⛔ Forvo rate-limited/unavailable`, and exits with code `3`. When
+that happens, tell the user and ask before continuing: either wait and rerun
+the same command (finished clips are cached), raise `FORVO_DELAY`, or rerun
+with `--no-forvo` if they accept TTS for the remaining phrases.
+
 Piper (the AI fallback) is reused from the local `ai-language-tutor` checkout at
 `/Users/taylor/Development/ai-language-tutor`. If that path moves, point the
 `PIPER_PYTHON` and `PIPER_VOICES` env vars at the new location. If Piper is
