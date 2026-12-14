@@ -66,6 +66,16 @@ FORVO_HEADERS = {
 # burst rate-limiter (403/429) when processing a long list.
 FORVO_DELAY = float(os.environ.get("FORVO_DELAY", "1.2"))
 
+# HTTP statuses that mean Forvo is blocking us, not that the word is missing.
+FORVO_BLOCK_STATUSES = (403, 429, 503)
+RATE_LIMIT_EXIT = 3
+
+
+class ForvoUnavailable(Exception):
+    """Forvo is rate-limiting/blocking us or unreachable. Raised instead of
+    returning False so callers don't silently fall back to TTS for words that
+    Forvo may well have."""
+
 
 def slug(word):
     """Filesystem/Anki-safe token: strip accents, lowercase, non-alnum -> _."""
@@ -98,7 +108,11 @@ def to_mp3(src, dst):
 # --- source 1: Forvo (human recordings) -----------------------------------
 
 def forvo(word, cfg, dst):
-    """Download the top Forvo pronunciation and transcode to mp3."""
+    """Download the top Forvo pronunciation and transcode to mp3.
+
+    Returns True on success, False if Forvo has no recording. Raises
+    ForvoUnavailable if Forvo blocks us (403/429/503 after retries) or is
+    unreachable."""
     try:
         from bs4 import BeautifulSoup
         from curl_cffi import requests as cffi
@@ -118,11 +132,16 @@ def forvo(word, cfg, dst):
         resp = None
         for attempt in range(4):
             time.sleep(FORVO_DELAY)
-            resp = cffi.get(url, headers=FORVO_HEADERS, timeout=20, impersonate="chrome")
-            if resp.status_code in (403, 429):
+            try:
+                resp = cffi.get(url, headers=FORVO_HEADERS, timeout=20, impersonate="chrome")
+            except Exception as e:
+                raise ForvoUnavailable(f"network error: {e}") from e
+            if resp.status_code in FORVO_BLOCK_STATUSES:
                 time.sleep(3 * (attempt + 1))
                 continue
             break
+        if resp is not None and resp.status_code in FORVO_BLOCK_STATUSES:
+            raise ForvoUnavailable(f"HTTP {resp.status_code} after retries")
         if resp is None or not resp.ok:  # 404 = the word genuinely has no Forvo page
             return False
         soup = BeautifulSoup(resp.content, "html.parser")
@@ -157,6 +176,8 @@ def forvo(word, cfg, dst):
                 audio_url = "https://audio00.forvo.com/ogg/" + path
                 ogg = cffi.get(audio_url, headers=FORVO_HEADERS, timeout=20,
                                impersonate="chrome")
+                if ogg.status_code in FORVO_BLOCK_STATUSES:
+                    raise ForvoUnavailable(f"HTTP {ogg.status_code} on audio file")
                 if not ogg.ok or not ogg.content:
                     continue
                 tmp = dst + ".ogg"
@@ -166,9 +187,13 @@ def forvo(word, cfg, dst):
                 os.remove(tmp)
                 if ok:
                     return True
+            except ForvoUnavailable:
+                raise
             except Exception:
                 continue
         return False
+    except ForvoUnavailable:
+        raise
     except Exception:
         return False
 
@@ -257,7 +282,23 @@ def main():
             continue
 
         source = None
-        if not args.no_forvo and forvo(expr, cfg, dst):
+        try:
+            got_forvo = not args.no_forvo and forvo(expr, cfg, dst)
+        except ForvoUnavailable as e:
+            # Don't degrade to TTS just because Forvo is blocking us: save
+            # progress (remaining rows untouched) and stop. Rerun later; done
+            # clips are cached.
+            out_rows.append(row)
+            out_rows.extend(rows[i:])
+            with open(args.csv, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(out_rows))
+            print(f"[{i}/{len(rows)}] {expr}  ⛔ Forvo rate-limited/unavailable ({e})")
+            print(f"\nStopped at {i}/{len(rows)} without using TTS. Progress saved to {args.csv}.")
+            print("Wait a while (or raise FORVO_DELAY) and rerun the same command to resume;")
+            print("pass --no-forvo to accept TTS for the rest instead.")
+            print(f"  so far: {stats}")
+            sys.exit(RATE_LIMIT_EXIT)
+        if got_forvo:
             source = "forvo"
         elif piper(expr, cfg, dst):
             source = "piper"
