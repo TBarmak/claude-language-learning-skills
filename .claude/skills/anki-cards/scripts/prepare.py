@@ -22,6 +22,7 @@ aren't cached, so a rerun retries just those.
 """
 import argparse
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -38,6 +39,13 @@ HEADWORD_SOURCES = ("wordreference", "spanishdict", "michaelis", "linguee")
 
 
 NOTE_SEP = "::"
+COMPARE_SEP = re.compile(r"\s+vs\.?\s+", re.I)   # "reír vs reírse" -> comparison card
+
+
+def compare_terms(line):
+    """['reír', 'reírse'] for 'reír vs reírse', else None."""
+    terms = [t.strip() for t in COMPARE_SEP.split(line)]
+    return terms if len(terms) >= 2 and all(terms) else None
 
 
 def read_lines(path):
@@ -207,9 +215,16 @@ def main():
         if action == "skip":
             items[ln] = {"kind": "skip"}
             continue
-        if ln in items and items[ln].get("kind") in ("word", "phrase"):
+        if ln in items and items[ln].get("kind") in ("word", "phrase", "compare"):
             items[ln]["action"] = action
             continue  # cached from an earlier run
+        terms = compare_terms(ln)
+        if terms:  # no dictionary lookup: Claude explains the difference
+            items[ln] = {"kind": "compare", "action": action, "terms": terms}
+            print(f"[{i}/{len(lines)}] {ln}  → compare ({' / '.join(terms)})"
+                  + (f" · {action}" if action != "add" else ""), flush=True)
+            save_json(items_path, items)
+            continue
         scraped, missing = {}, []
         for src in cfg["sources"]:
             if src in blocked:
@@ -267,11 +282,14 @@ def main():
         print("\nnote: finished without " + _labels(blocked) + " (blocked); all lines still had enough content")
 
     # --- tasks for Claude --------------------------------------------------
-    tasks = {"language": cfg["name"], "phrases": [], "sentences": [], "images": [], "notes": {}}
+    tasks = {"language": cfg["name"], "phrases": [], "compare": [], "sentences": [], "images": [],
+             "notes": {}}
     for ln in lines:
         it = items[ln]
         if it["kind"] == "phrase":
             tasks["phrases"].append(ln)
+        elif it["kind"] == "compare":
+            tasks["compare"].append({"line": ln, "terms": it["terms"]})
         elif it["kind"] == "word":
             if len(it["sentences"]) < MIN_SENTENCES:
                 gloss = "; ".join(t for s in it["senses"][:3] for t in s["translations"][:1])
@@ -280,13 +298,17 @@ def main():
             for c in it.get("images", []):
                 if c["verdict"] == "unsure":
                     tasks["images"].append({"word": ln, "term": c["term"]})
-    in_tasks = set(tasks["phrases"]) | {t["word"] for t in tasks["sentences"] + tasks["images"]}
+    in_tasks = (set(tasks["phrases"]) | {t["line"] for t in tasks["compare"]}
+                | {t["word"] for t in tasks["sentences"] + tasks["images"]})
     tasks["notes"] = {ln: n for ln, n in notes.items() if ln in in_tasks}
     save_json(os.path.join(wd, "ai_tasks.json"), tasks)
 
-    n = {k: sum(1 for ln in lines if items[ln]["kind"] == k) for k in ("word", "phrase", "skip")}
-    print(f"\n── prepared ── words {n['word']} · phrases {n['phrase']} · skipped {n['skip']}")
+    n = {k: sum(1 for ln in lines if items[ln]["kind"] == k)
+         for k in ("word", "phrase", "compare", "skip")}
+    print(f"\n── prepared ── words {n['word']} · phrases {n['phrase']} · comparisons {n['compare']}"
+          f" · skipped {n['skip']}")
     print(f"AI tasks: {len(tasks['phrases'])} phrase explanations · "
+          f"{len(tasks['compare'])} comparisons · "
           f"{len(tasks['sentences'])} words need sentences · {len(tasks['images'])} picture calls")
     print(f"→ {os.path.join(wd, 'ai_tasks.json')}")
 

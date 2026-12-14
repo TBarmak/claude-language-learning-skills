@@ -25,6 +25,20 @@ to guide the explanation, sentences and picture choices. If the user's file has
 notes written another way (in parentheses, after `=`), suggest converting them
 to `::` before running, so they stay off the cards.
 
+A line with ` vs ` (or ` vs. `, any case) between terms is a **comparison**:
+
+```text
+reír vs reírse
+mieux vs meilleur
+por vs para vs pra
+```
+
+A comparison skips the dictionaries. Its card explains the difference between
+the terms, has one audio clip per term, and keeps the line as written on the
+front. A ` / ` does not trigger it; it stays an ordinary phrase. If the user
+writes a contrast some other way (for example `ansioso de / ansioso pra` meaning
+"what's the difference"), suggest rewriting it with `vs` before running.
+
 Do **not** read `items.json` or `cards.json`, and do not print scraped content:
 the scripts summarize what matters, and reading those files wastes tokens.
 
@@ -102,6 +116,7 @@ Read `output/anki-cards/<stem>/ai_tasks.json`:
 ```json
 {"language": "español",
  "phrases":   ["line", ...],
+ "compare":   [{"line": "reír vs reírse", "terms": ["reír", "reírse"]}, ...],
  "sentences": [{"word": "...", "gloss": "English meaning(s)", "need": 2}, ...],
  "images":    [{"word": "...", "term": "English noun"}, ...],
  "notes":     {"line": "user's note on the meaning", ...}}
@@ -111,6 +126,7 @@ Write `output/anki-cards/<stem>/ai_results.json` in **one** Write call:
 
 ```json
 {"phrases":   {"<line>": {"explanation": "...", "examples": ["s1", "s2", "s3", "s4", "s5"]}},
+ "compare":   {"<line>": {"explanation": "...", "examples": ["s1", "s2", "s3", "s4", "s5", "s6"]}},
  "sentences": {"<word>": ["s1", "s2"]},
  "images":    {"<word>|<term>": true}}
 ```
@@ -129,6 +145,19 @@ are not confident about a phrase (obscure slang, an unclear regional
 expression), WebSearch it first, e.g. `"{phrase}" español significado uso`. If
 it is still unknown, write a short warning in the target language as the
 explanation, e.g. `⚠️ Expresión no encontrada…`, with `"examples": []`.
+
+**compare.** For each comparison, write an explanation **entirely in the target
+language** that makes the difference usable. Start with a short meaning of each
+term, then cover:
+1. the rule or test for choosing one or the other (grammar, what each modifies
+   or goes with)
+2. any difference in register or region
+3. the typical learner mistake, if there is one
+
+Keep it tight. Use `\n` line breaks with one line per term or point, not one
+long paragraph. Then write 6 example sentences in the target language that cover
+every term, with at least 2 each, ideally as minimal pairs that show the
+contrast. Don't label them in English.
 
 **sentences.** For each word, write `need` natural sentences in the target
 language that use the word in the meaning(s) given in `gloss`.

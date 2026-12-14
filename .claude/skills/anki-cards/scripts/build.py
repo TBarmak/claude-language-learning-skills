@@ -6,6 +6,7 @@ Usage: build.py <input-file> [--rebuild <line> ...]
 
 ai_results.json (written by Claude, next to ai_tasks.json):
   {"phrases":   {"<line>": {"explanation": "...", "examples": ["...", ...]}},
+   "compare":   {"<line>": {"explanation": "...", "examples": ["...", ...]}},
    "sentences": {"<word>": ["...", ...]},
    "images":    {"<word>|<term>": true | false | "search term" | "https://image.url"}}
   An "images" entry overrides WordNet for that picture: false drops it, a
@@ -83,6 +84,7 @@ def main():
     ai = load_json(os.path.join(wd, "ai_results.json"), {})
 
     missing = [p for p in tasks["phrases"] if p not in ai.get("phrases", {})]
+    missing += [t["line"] for t in tasks.get("compare", []) if t["line"] not in ai.get("compare", {})]
     missing += [s["word"] for s in tasks["sentences"] if s["word"] not in ai.get("sentences", {})]
     missing += [f"{t['word']}|{t['term']}" for t in tasks["images"]
                 if f"{t['word']}|{t['term']}" not in ai.get("images", {})]
@@ -101,31 +103,42 @@ def main():
         it = items[ln]
         if ln in done:
             continue
-        # --- audio (reuse a clip already in Anki's media) ---
-        fname = f"pronunciation_{cfg['forvo_tag']}_{slug(ln, 80)}.mp3"
         media = []
-        if ac("getMediaFilesNames", pattern=fname):
-            src = "in_anki"
-        else:
-            try:
-                src = get_audio(ln, cfg, os.path.join(media_dir, fname))
-            except ForvoUnavailable as ex:
-                save_json(cards_path, list(done.values()))
-                print(f"[{i}/{len(lines)}] {ln}  ⛔ Forvo blocked ({ex}). Progress saved; "
-                      f"rerun later to resume (no TTS used).")
-                sys.exit(EXIT_BLOCKED)
-            if src:
-                media.append(fname)
-        if src:
-            stats[src] += 1
-        audio_tag = f"[sound:{fname}]" if src else ""
 
-        if it["kind"] == "phrase":
-            p = ai["phrases"][ln]
+        def audio_for(text):
+            """[sound:...] tag for text, reusing a clip already in Anki's media."""
+            fname = f"pronunciation_{cfg['forvo_tag']}_{slug(text, 80)}.mp3"
+            if ac("getMediaFilesNames", pattern=fname):
+                src = "in_anki"
+            else:
+                try:
+                    src = get_audio(text, cfg, os.path.join(media_dir, fname))
+                except ForvoUnavailable as ex:
+                    save_json(cards_path, list(done.values()))
+                    print(f"[{i}/{len(lines)}] {ln}  ⛔ Forvo blocked ({ex}). Progress saved; "
+                          f"rerun later to resume (no TTS used).")
+                    sys.exit(EXIT_BLOCKED)
+                if src:
+                    media.append(fname)
+            if src:
+                stats[src] += 1
+            return src, (f"[sound:{fname}]" if src else "")
+
+        # --- audio: one clip per term for a comparison, else one for the line ---
+        if it["kind"] == "compare":
+            clips = [(t, *audio_for(t)) for t in it["terms"]]
+            src = "+".join(sorted({c[1] for c in clips if c[1]})) or None
+        else:
+            src, audio_tag = audio_for(ln)
+
+        if it["kind"] in ("phrase", "compare"):
+            p = ai["phrases" if it["kind"] == "phrase" else "compare"][ln]
             back = e(p["explanation"]).replace("\n", "<br>")
-            if audio_tag:
+            if it["kind"] == "compare":
+                back += "<br><br>" + "<br>".join(f"<b>{e(t)}</b> {tag}" for t, _, tag in clips if tag)
+            elif audio_tag:
                 back += "<br><br>" + audio_tag
-            examples = [x for x in p["examples"] if x][:5]
+            examples = [x for x in p["examples"] if x][:MAX_EXAMPLES if it["kind"] == "compare" else 5]
             img_note = ""
         else:
             # --- pictures ---
