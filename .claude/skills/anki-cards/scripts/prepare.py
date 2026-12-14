@@ -11,8 +11,14 @@ Outputs in output/anki-cards/<input-stem>/:
   dupes.json     lines already in the deck (exit 2 until decisions are given)
   ai_tasks.json  what Claude must write into ai_results.json
 
-Exit codes: 0 ok, 2 duplicates need decisions, 3 a source is blocking us,
-4 a source failed its health check.
+Exit codes: 0 ok, 2 duplicates need decisions, 3 some lines could not get
+enough content because sources are blocking us, 4 a source failed its health check.
+
+A blocked source (403/429/503/network) is dropped for the rest of the run and
+the remaining sources carry on. A line only fails if what's left isn't enough
+for a card: a word needs at least one translated sense, and a line can only be
+called a phrase if at least one headword source actually answered. Failed lines
+aren't cached, so a rerun retries just those.
 """
 import argparse
 import os
@@ -105,6 +111,10 @@ def build_word(line, scraped, cfg):
             "expressions": expressions, "links": links}
 
 
+def _labels(sources):
+    return ", ".join(LABELS[s] for s in sources)
+
+
 def image_candidates(word):
     """Distinct English terms for noun senses, with WordNet's verdict."""
     primary = [s for s in word["senses"] if s["src"] == "wordreference"] or word["senses"]
@@ -159,19 +169,25 @@ def main():
         sys.exit(EXIT_DUPES)
 
     # --- health check ------------------------------------------------------
+    blocked = {}  # source -> reason; skipped for the rest of this run
     if not args.skip_health:
         bad = {s: r for s, r in health_check(cfg["sources"], cfg["health"], cfg["name"]).items() if r}
+        for src in [s for s, r in bad.items() if r.startswith("blocked")]:
+            blocked[src] = bad.pop(src)
+            print(f"⚠ {LABELS[src]} {blocked[src]}; continuing without it")
         if bad:
             for s, r in bad.items():
                 print(f"✗ {LABELS[s]}: {r}")
             print("Source(s) unhealthy — stopping. Fix the scraper or wait if blocked.")
             sys.exit(EXIT_UNHEALTHY)
-        print("✓ sources healthy: " + ", ".join(LABELS[s] for s in cfg["sources"]))
+        ok = [LABELS[s] for s in cfg["sources"] if s not in blocked]
+        print("✓ sources healthy: " + (", ".join(ok) or "none"))
 
     # --- scrape / classify -------------------------------------------------
     items_path = os.path.join(wd, "items.json")
     items = load_json(items_path, {})
     meta = {"lang": code, "order": lines, "decisions": decisions, "dupes": dupes}
+    thin = {}  # line -> why it couldn't get enough content this run
     for i, ln in enumerate(lines, 1):
         action = decisions.get(ln, "add")
         if action == "skip":
@@ -180,29 +196,44 @@ def main():
         if ln in items and items[ln].get("kind") in ("word", "phrase"):
             items[ln]["action"] = action
             continue  # cached from an earlier run
-        try:
-            scraped = {s: scrape(s, ln, cfg["name"]) for s in cfg["sources"]}
-        except SourceBlocked as e:
-            save_json(items_path, items)
-            save_json(os.path.join(wd, "meta.json"), meta)
-            print(f"[{i}/{len(lines)}] {ln}  ⛔ source blocked ({e}). Progress saved; rerun later to resume.")
-            sys.exit(EXIT_BLOCKED)
+        scraped, missing = {}, []
+        for src in cfg["sources"]:
+            if src in blocked:
+                missing.append(src)
+                continue
+            try:
+                scraped[src] = scrape(src, ln, cfg["name"])
+            except SourceBlocked as e:
+                blocked[src] = str(e)
+                missing.append(src)
+                print(f"  ⚠ {LABELS[src]} blocked ({e}); continuing without it", flush=True)
+        answered_hw = [s for s in HEADWORD_SOURCES if s in scraped]
 
         if norm_headword(ln) in headwords(scraped):
             word = build_word(ln, scraped, cfg)
+            if missing and not word["senses"]:
+                thin[ln] = "dictionary match but no translations without " + _labels(missing)
+                print(f"[{i}/{len(lines)}] {ln}  ⏸ too thin ({thin[ln]})", flush=True)
+                continue
             if len(word["sentences"]) < MIN_SENTENCES:
                 for s in tatoeba(ln, cfg["tatoeba"]):
                     if s not in word["sentences"]:
                         word["sentences"].append(s)
                         word.setdefault("tatoeba", []).append(s)
             word["images"] = image_candidates(word)
-            items[ln] = {"kind": "word", "action": action, **word}
+            items[ln] = {"kind": "word", "action": action, "missing": missing, **word}
             note = f"word · {len(word['senses'])} senses · {len(word['sentences'])} sentences"
             if word["images"]:
                 note += " · img: " + ", ".join(f"{c['term']}({c['verdict']})" for c in word["images"])
+        elif not answered_hw:
+            thin[ln] = "can't tell word from phrase: no dictionary answered (" + _labels(missing) + " blocked)"
+            print(f"[{i}/{len(lines)}] {ln}  ⏸ {thin[ln]}", flush=True)
+            continue
         else:
-            items[ln] = {"kind": "phrase", "action": action}
+            items[ln] = {"kind": "phrase", "action": action, "missing": missing}
             note = "phrase (no dictionary entry)"
+        if missing:
+            note += f" · without {_labels(missing)}"
         if action != "add":
             note += f" · {action}"
         print(f"[{i}/{len(lines)}] {ln}  → {note}", flush=True)
@@ -210,6 +241,16 @@ def main():
 
     save_json(items_path, items)
     save_json(os.path.join(wd, "meta.json"), meta)
+
+    if thin:
+        print(f"\n⛔ {len(thin)} line(s) need a blocked source to make a decent card:")
+        for ln, why in thin.items():
+            print(f"  · {ln}  ({why})")
+        print("Blocked: " + "; ".join(f"{LABELS[s]}: {r}" for s, r in blocked.items()))
+        print("Everything else is saved. Rerun later; only these lines will be retried.")
+        sys.exit(EXIT_BLOCKED)
+    if blocked:
+        print("\nnote: finished without " + _labels(blocked) + " (blocked); all lines still had enough content")
 
     # --- tasks for Claude --------------------------------------------------
     tasks = {"language": cfg["name"], "phrases": [], "sentences": [], "images": []}

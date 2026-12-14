@@ -70,8 +70,14 @@ Exit codes:
   The user may give one answer for all of them. Write the answers as
   `{"<line>": "skip|update|add"}` to `output/anki-cards/<stem>/decisions.json`
   and rerun with `--decisions output/anki-cards/<stem>/decisions.json`.
-- **3 (blocked):** a site is rate-limiting or unreachable. Progress is saved.
-  Tell the user which source it is. Don't work around it. Rerun later.
+- **3 (blocked):** some lines couldn't get enough content because a site is
+  rate-limiting or unreachable. If one source blocks, the script drops it for
+  the rest of the run and carries on with the others (marked `⚠ … continuing
+  without it`). A line fails only if what's left can't make a decent card: a
+  word with no translated sense, or a line no headword dictionary answered, so
+  word vs phrase can't be decided. The script lists the failed lines and the
+  blocked sources. Tell the user. Don't work around it. Rerun later, and only
+  those lines are retried.
 - **4 (unhealthy):** a source returned nothing for a known-good word, so its
   scraper is probably broken by a site change. Tell the user and offer to fix
   the scraper in `scripts/scrapers/`. Use `--skip-health` only if the user says
