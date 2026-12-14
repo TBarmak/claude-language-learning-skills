@@ -37,15 +37,29 @@ MAX_IMAGES = 3
 HEADWORD_SOURCES = ("wordreference", "spanishdict", "michaelis", "linguee")
 
 
+NOTE_SEP = "::"
+
+
 def read_lines(path):
-    seen, out = set(), []
+    """Return (lines, notes). `front :: note` puts only `front` on the card;
+    the note is a private hint about the meaning, passed to Claude."""
+    seen, out, notes = set(), [], {}
     with open(path, encoding="utf-8") as fh:
-        for ln in fh:
-            ln = ln.strip()
-            if ln and not ln.startswith("#") and ln not in seen:
+        for raw in fh:
+            ln = raw.strip()
+            if not ln or ln.startswith("#"):
+                continue
+            note = ""
+            if NOTE_SEP in ln:
+                ln, note = (part.strip() for part in ln.split(NOTE_SEP, 1))
+                if not ln:
+                    continue
+            if note:
+                notes.setdefault(ln, note)
+            if ln not in seen:
                 seen.add(ln)
                 out.append(ln)
-    return out
+    return out, notes
 
 
 def front_key(s):
@@ -142,7 +156,7 @@ def main():
 
     code, cfg = lang_cfg(args.lang)
     wd = work_dir(args.input)
-    lines = read_lines(args.input)
+    lines, notes = read_lines(args.input)
     if not lines:
         sys.exit(f"no expressions in {args.input}")
     print(f"{len(lines)} lines · {cfg['name']} · deck {cfg['deck']} · work dir {wd}")
@@ -186,7 +200,7 @@ def main():
     # --- scrape / classify -------------------------------------------------
     items_path = os.path.join(wd, "items.json")
     items = load_json(items_path, {})
-    meta = {"lang": code, "order": lines, "decisions": decisions, "dupes": dupes}
+    meta = {"lang": code, "order": lines, "decisions": decisions, "dupes": dupes, "notes": notes}
     thin = {}  # line -> why it couldn't get enough content this run
     for i, ln in enumerate(lines, 1):
         action = decisions.get(ln, "add")
@@ -253,7 +267,7 @@ def main():
         print("\nnote: finished without " + _labels(blocked) + " (blocked); all lines still had enough content")
 
     # --- tasks for Claude --------------------------------------------------
-    tasks = {"language": cfg["name"], "phrases": [], "sentences": [], "images": []}
+    tasks = {"language": cfg["name"], "phrases": [], "sentences": [], "images": [], "notes": {}}
     for ln in lines:
         it = items[ln]
         if it["kind"] == "phrase":
@@ -266,6 +280,8 @@ def main():
             for c in it.get("images", []):
                 if c["verdict"] == "unsure":
                     tasks["images"].append({"word": ln, "term": c["term"]})
+    in_tasks = set(tasks["phrases"]) | {t["word"] for t in tasks["sentences"] + tasks["images"]}
+    tasks["notes"] = {ln: n for ln, n in notes.items() if ln in in_tasks}
     save_json(os.path.join(wd, "ai_tasks.json"), tasks)
 
     n = {k: sum(1 for ln in lines if items[ln]["kind"] == k) for k in ("word", "phrase", "skip")}

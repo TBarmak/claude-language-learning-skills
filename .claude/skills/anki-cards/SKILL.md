@@ -13,6 +13,18 @@ part is small and specific:
 - write `ai_results.json` from `ai_tasks.json`
 - show the preview
 
+A line can carry a private note about its meaning after `::`:
+
+```text
+manda salmos :: pra dizer que a pessoa precisa de apoio porque vai fazer algo difícil
+```
+
+Only the part before `::` becomes the card front, the audio and the duplicate
+key. The note never appears on the card; it reaches Claude via `ai_tasks.json`
+to guide the explanation, sentences and picture choices. If the user's file has
+notes written another way (in parentheses, after `=`), suggest converting them
+to `::` before running, so they stay off the cards.
+
 Do **not** read `items.json` or `cards.json`, and do not print scraped content:
 the scripts summarize what matters, and reading those files wastes tokens.
 
@@ -91,7 +103,8 @@ Read `output/anki-cards/<stem>/ai_tasks.json`:
 {"language": "español",
  "phrases":   ["line", ...],
  "sentences": [{"word": "...", "gloss": "English meaning(s)", "need": 2}, ...],
- "images":    [{"word": "...", "term": "English noun"}, ...]}
+ "images":    [{"word": "...", "term": "English noun"}, ...],
+ "notes":     {"line": "user's note on the meaning", ...}}
 ```
 
 Write `output/anki-cards/<stem>/ai_results.json` in **one** Write call:
@@ -122,6 +135,12 @@ language that use the word in the meaning(s) given in `gloss`.
 
 **images.** `true` only if a picture of the English `term` would clearly help
 remember the word (a concrete, picturable thing). Otherwise `false`.
+
+**notes.** A note is the user's own word on what the line means. Follow it:
+explain and write sentences for that meaning. Don't mark it with a ⚠️ warning
+because dictionaries or a search don't confirm it. Never quote the note
+verbatim on the card. Use it as a guide and write the explanation in your own
+words.
 
 Keep it compact: no commentary, and don't echo the tasks back.
 
