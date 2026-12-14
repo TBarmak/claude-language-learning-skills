@@ -1,6 +1,6 @@
 # Claude Language Learning Skills
 
-A [Claude Code](https://claude.com/claude-code) skill that turns a plain text list of foreign expressions into an Anki-importable CSV.
+[Claude Code](https://claude.com/claude-code) skills for building Anki flashcards. `anki-phrases` turns a plain text list of foreign expressions into an Anki-importable CSV; `anki-cards` (below) takes a mixed list of words and phrases and creates finished notes directly in Anki.
 
 Cards are **monolingual**: every field is written in the target language, with no English. The goal is to stop translating in your head and start defining in the language you are learning.
 
@@ -53,6 +53,23 @@ A few things this skill does that are worth stealing for other generation skills
 - **Self-validating output.** The format is fragile (a stray `|` shifts every column), so the skill checks its own rows against an explicit invariant before writing: exactly two pipes and four `<br>` per row.
 - **Incremental visibility.** Expressions are processed one at a time with progress printed as it goes, so a long run can be watched and interrupted rather than blocking silently.
 - **Nothing to approve.** The whole allowlist is three rules: `Bash(date:*)`, `WebSearch`, and `Write(output/**)`. Writing goes through the Write tool rather than shell redirection specifically so a long run does not stop to ask permission on every expression.
+
+## anki-cards: words and phrases straight into Anki
+
+```
+/anki-cards my_list.txt es
+```
+
+`anki-cards` takes one file mixing words and phrases (Spanish, French or Brazilian Portuguese) and creates the notes directly in your Anki deck through [AnkiConnect](https://ankiweb.net/shared/info/2055492159). Python does most of the work; Claude only writes what needs judgment.
+
+- **Word or phrase is decided by the dictionaries.** A line counts as a word if a dictionary has an entry for it (set expressions like `echar a perder` included). Words are scraped from WordReference, SpanishDict, Larousse, Michaelis, Semanticar and Linguee, using scrapers copied from Anki Lingo. Lines no dictionary has get the `anki-phrases` treatment: a monolingual explanation plus five example sentences.
+- **Thin entries get topped up.** Words with fewer than two example sentences get more from [Tatoeba](https://tatoeba.org), and Claude writes the rest.
+- **Audio** comes from Forvo, with Piper/`say` TTS only for words Forvo doesn't have. If Forvo starts blocking, the run stops instead of quietly switching to AI audio.
+- **Pictures for concrete nouns.** WordNet decides which nouns are picturable, Claude decides the borderline ones, and Wikimedia supplies one picture per meaning (up to three).
+- **Preview first.** `preview.html` shows every card before anything is written to Anki. Duplicates already in the deck are raised for you to skip, update or add.
+- **Resumable.** Each step caches its results, so a run interrupted by a rate limit picks up where it left off.
+
+Setup: `.claude/skills/anki-cards/scripts/setup.sh` (needs `ffmpeg`, plus Anki open with AnkiConnect).
 
 ## Related
 
