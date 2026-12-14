@@ -165,6 +165,44 @@ def find_image(term):
         return None
 
 
+NATIVE_ARTICLE = re.compile(
+    r"^(?:(?:el|la|los|las|un|una|le|les|une|des|o|a|os|as|um|uma)\s+|l['’])", re.I)
+
+
+def native_image(word, lang):
+    """Picture from the target-language Wikipedia article for the word itself
+    (es "Pantorrilla" can only be the leg, unlike the English "calf").
+    Returns (url, english_title) or None. english_title is the article's
+    English counterpart ("Calf (leg)"), so the caller can check that it is the
+    same sense as the picture it would replace."""
+    title = NATIVE_ARTICLE.sub("", word.strip()).strip()
+    if not title:
+        return None
+    try:
+        pages = _get(f"https://{lang}.wikipedia.org/w/api.php", {
+            "action": "query", "redirects": 1, "titles": title[:1].upper() + title[1:],
+            "prop": "pageimages|pageprops|langlinks", "piprop": "thumbnail",
+            "pithumbsize": 400, "lllang": "en"})
+    except ImagesBlocked:
+        raise
+    except Exception:
+        return None  # odd response: fall back to the English-term search
+    for p in pages.get("query", {}).get("pages", {}).values():
+        if "missing" in p or "disambiguation" in p.get("pageprops", {}):
+            continue
+        src = p.get("thumbnail", {}).get("source")
+        en = (p.get("langlinks") or [{}])[0].get("*")
+        if src and en and not src.lower().split("?")[0].endswith(".svg.png"):
+            return src, en
+    return None
+
+
+def same_sense(term, english_title):
+    """'calf' matches 'Calf (leg)'; 'crowd' does not match 'Ochlocracy'."""
+    t, e = term.lower().strip(), english_title.lower().strip()
+    return e == t or e.startswith(t + " (")
+
+
 def _commons_image(term):
     d = _get(COMMONS, {"action": "query", "generator": "search",
                        "gsrsearch": f"{term} filetype:bitmap", "gsrnamespace": 6,

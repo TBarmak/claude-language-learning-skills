@@ -15,6 +15,7 @@ ai_results.json (written by Claude, next to ai_tasks.json):
 Exit codes: 0 ok, 1 ai_results missing/incomplete, 3 Forvo or Wikimedia blocking.
 """
 import argparse
+import hashlib
 import html
 import os
 import re
@@ -24,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from audio import ForvoUnavailable, get_audio
 from common import EXIT_BLOCKED, ac, lang_cfg, load_json, save_json, slug, work_dir
-from enrich import ImagesBlocked, download, find_image
+from enrich import ImagesBlocked, download, find_image, native_image, same_sense
 
 MAX_SENSES = 8
 MAX_MONO = 4
@@ -143,6 +144,7 @@ def main():
         else:
             # --- pictures ---
             images = []
+            native = False  # looked up lazily: (url, english_title) | None
             for c in it.get("images", []):
                 override = ai.get("images", {}).get(f"{ln}|{c['term']}")
                 want = override if override is not None else c["verdict"] == "yes"
@@ -154,7 +156,14 @@ def main():
                     elif isinstance(override, str):
                         url = find_image(override)         # user-supplied search term
                     else:
-                        url = find_image(c["term"])
+                        # Prefer the target-language article for the word itself,
+                        # but only if it is this sense (its English link matches).
+                        if native is False:
+                            native = native_image(ln, code)
+                        if native and same_sense(c["term"], native[1]):
+                            url, native = native[0], None  # use it once
+                        else:
+                            url = find_image(c["term"])
                 except ImagesBlocked as ex:
                     save_json(cards_path, list(done.values()))
                     print(f"[{i}/{len(lines)}] {ln}  ⛔ Wikimedia blocked ({ex}). Progress saved; rerun later.")
@@ -164,7 +173,9 @@ def main():
                     continue
                 ext = os.path.splitext(url.split("?")[0])[1].lower()
                 ext = ext if ext in (".jpg", ".jpeg", ".png", ".gif", ".webp") else ".jpg"
-                ifn = f"img_{code}_{slug(ln, 40)}_{slug(c['term'], 30)}{ext}"
+                # URL hash in the name: a different source never reuses a stale file
+                tag = hashlib.sha1(url.encode()).hexdigest()[:8]
+                ifn = f"img_{code}_{slug(ln, 40)}_{slug(c['term'], 30)}_{tag}{ext}"
                 if download(url, os.path.join(media_dir, ifn)):
                     images.append((ifn, c["term"]))
                     media.append(ifn)

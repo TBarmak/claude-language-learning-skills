@@ -182,7 +182,12 @@ $PY $S/build.py <input-file>
 The script:
 - fetches audio: Forvo first; Piper or macOS `say` only if Forvo has no
   recording; a clip already in Anki's media is reused
-- fetches Wikimedia pictures, one per concrete meaning, up to 3
+- fetches Wikimedia pictures, one per concrete meaning, up to 3. It first
+  tries the target-language Wikipedia article for the word itself (es
+  `Pantorrilla` can only be the leg, unlike English "calf"), but uses it only
+  when that article's English counterpart matches the meaning ("Calf (leg)" ~
+  "calf"). Otherwise it searches by the English term. A redirect to another
+  topic or a disambiguation page never gets used.
 - renders the cards
 - writes `cards.json` and `preview.html`
 
