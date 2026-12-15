@@ -11,3 +11,4 @@ temp-*.json
 
 # Input files
 *.txt
+__pycache__/

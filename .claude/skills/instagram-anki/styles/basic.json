@@ -1,0 +1,21 @@
+{
+ "model": "IG Basic",
+ "about": "Anything else (vocab lists, grammar tips, cultural notes). Front/Back text plus the speaker's audio and a frame.",
+ "fields": [
+  "Key",
+  "Front",
+  "Back",
+  "Audio",
+  "Picture",
+  "Notes",
+  "Source"
+ ],
+ "templates": [
+  {
+   "name": "Front → back",
+   "front": "<div class=\"f\">{{Front}}</div>{{Audio}}",
+   "back": "{{FrontSide}}<hr id=answer><div class=\"b\">{{Back}}</div>{{Picture}}{{#Notes}}<div class=\"cmp\">{{Notes}}</div>{{/Notes}}<div class=\"src\">{{Source}}</div>"
+  }
+ ],
+ "css": ".card{font-family:-apple-system,Helvetica,sans-serif;text-align:center;font-size:20px;background:#fff;color:#222}img{max-width:100%;border-radius:12px}.cmp,.src{margin-top:14px;color:#666;font-size:15px}.src a{color:#888}.night_mode .card{background:#1e1e1e;color:#eee}.f{font-size:28px;font-weight:700;margin:8px 0 12px}.b{font-size:22px;margin:10px 0}"
+}
