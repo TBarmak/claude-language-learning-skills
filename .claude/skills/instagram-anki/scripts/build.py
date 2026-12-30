@@ -15,10 +15,11 @@ Spec (written by Claude, lives in the reel workdir next to reel.mp4):
      "fields": {"Expression": "...", "Explanation": "..."},          # plain text/HTML fields
      "clips":  {"Audio": {"start": 4.68, "end": 6.45}},               # field -> [sound:...]
      "images": {"Picture": {"t": 5.5, "crop": [w, h, x, y], "width": 480}}}  # field -> <img>; crop optional
+                                                                     # {"start","end"} instead of "t" -> looping GIF ("fps" optional)
   ]
 }
 Missing style fields are left empty. Source is filled automatically from meta.json.
-Media names: ig_<reelid>_<key>_<field>.{mp3,jpg} (stable, so re-runs overwrite, not duplicate).
+Media names: ig_<reelid>_<key>_<field>.{mp3,jpg,gif} (stable, so re-runs overwrite, not duplicate).
 """
 import html, json, os, re, subprocess, sys, unicodedata, urllib.request
 
@@ -66,11 +67,18 @@ def main():
                "-ar", "44100", "-b:a", "128k", os.path.join(media, name))
             f[field] = f"[sound:{name}]"; files.append(name)
         for field, im in n.get("images", {}).items():
-            name = f"ig_{rid}_{slug(key)}_{slug(field)}.jpg"
+            gif = "start" in im
+            name = f"ig_{rid}_{slug(key)}_{slug(field)}.{'gif' if gif else 'jpg'}"
             vf = [f"crop={':'.join(map(str, im['crop']))}"] if im.get("crop") else []
             vf.append(f"scale={im.get('width', 480)}:-2")
-            ff("-ss", f"{im['t']:.2f}", "-i", vid, "-frames:v", "1", "-vf", ",".join(vf), "-q:v", "3",
-               os.path.join(media, name))
+            if gif:
+                vf = [f"fps={im.get('fps', 12)}", *vf]
+                ff("-ss", f"{im['start']:.2f}", "-t", f"{im['end'] - im['start']:.2f}", "-i", vid, "-an", "-vf",
+                   ",".join(vf) + ",split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer:bayer_scale=4",
+                   "-loop", "0", os.path.join(media, name))
+            else:
+                ff("-ss", f"{im['t']:.2f}", "-i", vid, "-frames:v", "1", "-vf", ",".join(vf), "-q:v", "3",
+                   os.path.join(media, name))
             f[field] = f'<img src="{name}">'; files.append(name)
         unknown = set(f) - set(style["fields"])
         if unknown:
