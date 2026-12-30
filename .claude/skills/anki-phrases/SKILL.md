@@ -149,6 +149,14 @@ Add one pronunciation audio file per phrase. The helper script `gen_audio.py`
 first that works: **Forvo** (real human recording) → **Piper** (neural TTS) →
 macOS **`say`**. Every clip is normalized to mp3.
 
+**Audio rule (every language).** Use a Forvo recording **only** if it is in the
+right language and accent, otherwise generate the audio with AI. A Forvo page
+mixes all languages that share a spelling, so the script accepts only the
+sections in each language's `regions` (`LANGS` in `gen_audio.py`): `pt-br` takes
+Brazilian recordings only, `pt-pt` Portugal only, `es` Latin America then Spain,
+`en` American only. Never fall back to another section, and don't reuse older
+`pronunciation_…` clips, which predate this rule.
+
 **7a — Map the detected language to a code.** The script takes a `--lang` code,
 not the display name. Pick from:
 
@@ -165,7 +173,8 @@ not the display name. Pick from:
 | Mandarin Chinese                      | `zh`     |
 
 Forvo covers all of these. Piper neural voices exist only for es/fr/it/de/pt-br/en;
-other languages fall back to macOS `say` when Forvo has no recording.
+other languages fall back to macOS `say` when Forvo has no
+recording in the right accent.
 
 **7b — Ensure the audio venv (idempotent).** Forvo scraping needs `curl_cffi` +
 `beautifulsoup4` in a skill-local venv. Run once (safe to re-run):
