@@ -12,7 +12,7 @@ ai_results.json (written by Claude, next to ai_tasks.json):
   An "images" entry overrides WordNet for that picture: false drops it, a
   string replaces it. After editing, rerun with --rebuild "<word>".
 
-Exit codes: 0 ok, 1 ai_results missing/incomplete, 3 Forvo or Wikimedia blocking.
+Exit codes: 0 ok, 1 ai_results missing/incomplete or with English in an example, 3 Forvo or Wikimedia blocking.
 """
 import argparse
 import hashlib
@@ -24,7 +24,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from audio import ForvoUnavailable, get_audio
-from common import EXIT_BLOCKED, ac, lang_cfg, load_json, save_json, slug, work_dir
+from common import EXIT_BLOCKED, ac, has_english, in_target_language, lang_cfg, load_json, save_json, slug, work_dir
 from enrich import ImagesBlocked, download, find_image, native_image, same_sense
 
 MAX_SENSES = 8
@@ -93,6 +93,17 @@ def main():
         print(f"ai_results.json is missing {len(missing)} entries: {missing[:10]}")
         sys.exit(1)
 
+    # Examples must be in the target language only, including Claude's own.
+    foreign = [(k, s) for kind in ("phrases", "compare") for k, v in ai.get(kind, {}).items()
+               for s in v["examples"] if s and has_english(s)]
+    foreign += [(k, s) for k, v in ai.get("sentences", {}).items()
+                for s in v if s and has_english(s)]
+    if foreign:
+        print(f"ai_results.json has {len(foreign)} example(s) that contain English; rewrite them in {cfg['name']}:")
+        for k, s in foreign:
+            print(f"  · {k}: {s}")
+        sys.exit(1)
+
     media_dir = os.path.join(wd, "media")
     os.makedirs(media_dir, exist_ok=True)
     cards_path = os.path.join(wd, "cards.json")
@@ -108,7 +119,9 @@ def main():
 
         def audio_for(text):
             """[sound:...] tag for text, reusing a clip already in Anki's media."""
-            fname = f"pronunciation_{cfg['forvo_tag']}_{slug(text, 80)}.mp3"
+            # "pron_" marks clips fetched with the strict accent filter. Older
+            # "pronunciation_" clips may be in the wrong language: never reuse them.
+            fname = f"pron_{cfg['forvo_tag']}_{slug(text, 80)}.mp3"
             if ac("getMediaFilesNames", pattern=fname):
                 src = "in_anki"
             else:
@@ -183,7 +196,8 @@ def main():
                     print(f"    ! picture download failed for {c['term']!r}: {url}")
             stats["images"] += len(images)
             back = render_word(ln, it, audio_tag, images)
-            examples = [x for x in it["sentences"] if len(x.split()) <= MAX_SENTENCE_WORDS][:MAX_EXAMPLES]
+            examples = [x for x in it["sentences"] if len(x.split()) <= MAX_SENTENCE_WORDS
+                        and in_target_language(x, code, ln)][:MAX_EXAMPLES]
             have = len(examples)
             for s in ai.get("sentences", {}).get(ln, []):
                 if len(examples) < max(have, 0) + 5 and s not in examples:

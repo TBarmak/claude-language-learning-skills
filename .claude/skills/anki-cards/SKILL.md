@@ -131,6 +131,13 @@ Write `output/anki-cards/<stem>/ai_results.json` in **one** Write call:
  "images":    {"<word>|<term>": true}}
 ```
 
+**No English in examples, ever.** Every example sentence, yours or scraped, must
+be entirely in the target language: no English sentences, translations, glosses
+or quoted English phrases. The scripts drop scraped sentences that contain
+English (WordReference sometimes puts the English side in the wrong column), and
+`build.py` exits 1 and lists any sentence of yours that fails. Rewrite those; never
+work around the check.
+
 **phrases.** For each phrase, write an explanation **entirely in the target
 language** (no English) covering:
 1. meaning
@@ -180,8 +187,9 @@ $PY $S/build.py <input-file>
 ```
 
 The script:
-- fetches audio: Forvo first; Piper or macOS `say` only if Forvo has no
-  recording; a clip already in Anki's media is reused
+- fetches audio: Forvo first, but **only** a recording in the right language and
+  accent (see "Audio rule"); otherwise AI audio (Piper, then macOS `say`). A
+  `pron_…` clip already in Anki's media is reused
 - fetches Wikimedia pictures, one per concrete meaning, up to 3. It first
   tries the target-language Wikipedia article for the word itself (es
   `Pantorrilla` can only be the leg, unlike English "calf"), but uses it only
@@ -191,11 +199,27 @@ The script:
 - renders the cards
 - writes `cards.json` and `preview.html`
 
+**Audio rule (every language).** A Forvo page mixes all languages and accents
+that share a spelling: `jaula` has Spanish and Portuguese recordings. Use a
+Forvo clip only if it is filed under one of the language's `forvo_regions` in
+`scripts/common.py`:
+
+| Language | Accepted Forvo sections |
+|---|---|
+| `pt` | `pt_br` (Brazilian only, never Portugal or "other") |
+| `es` | `es_latam`, then `es_es` |
+| `fr` | `fr` |
+
+If none of them has a recording, generate the audio with AI in that language's
+voice. Never fall back to another section, and never reuse older
+`pronunciation_…` clips from Anki's media: they predate this rule and may be in
+the wrong language.
+
 Card layout:
 - **Front:** the word or phrase
 - **Back:** dictionary meanings with translations, Linguee line, pictures,
   audio, definitions in the target language, expressions, source links
-- **Examples:** sentences in the target language only
+- **Examples:** sentences in the target language only, **never any English**
 
 Exit code 3 means Forvo or Wikimedia is rate-limiting. Progress is saved; tell
 the user and stop. **Never** switch to TTS just because Forvo is blocking.
@@ -241,4 +265,5 @@ It is idempotent. Report the counts.
 - The Piper voices come from the local `ai-language-tutor` checkout. Override
   the location with the `PIPER_PYTHON` and `PIPER_VOICES` env vars.
 - To add a language, add an entry to `LANGS` in `scripts/common.py`: deck, note
-  type, Tatoeba code, Forvo regions, voices, sources and a health-check word.
+  type, Tatoeba code, Forvo regions (only sections in that language and the
+  wanted accent), voices, sources and a health-check word.

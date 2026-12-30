@@ -64,7 +64,7 @@ A few things this skill does that are worth stealing for other generation skills
 
 - **Word or phrase is decided by the dictionaries.** A line counts as a word if a dictionary has an entry for it (set expressions like `echar a perder` included). Words are scraped from WordReference, SpanishDict, Larousse, Michaelis, Semanticar and Linguee, using scrapers copied from Anki Lingo. Lines no dictionary has get the `anki-phrases` treatment: a monolingual explanation plus five example sentences.
 - **Thin entries get topped up.** Words with fewer than two example sentences get more from [Tatoeba](https://tatoeba.org), and Claude writes the rest.
-- **Audio** comes from Forvo, with Piper/`say` TTS only for words Forvo doesn't have. If Forvo starts blocking, the run stops instead of quietly switching to AI audio.
+- **Audio** comes from Forvo, but only recordings in the right language and accent (Brazilian for Portuguese), with Piper/`say` TTS for everything else. If Forvo starts blocking, the run stops instead of quietly switching to AI audio.
 - **Pictures for concrete nouns.** WordNet decides which nouns are picturable, Claude decides the borderline ones, and Wikimedia supplies one picture per meaning (up to three).
 - **Preview first.** `preview.html` shows every card before anything is written to Anki. Duplicates already in the deck are raised for you to skip, update or add.
 - **Resumable.** Each step caches its results, so a run interrupted by a rate limit picks up where it left off.

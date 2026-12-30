@@ -27,8 +27,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from common import (EXIT_BLOCKED, EXIT_DUPES, EXIT_UNHEALTHY, ac, lang_cfg, load_json,
-                    norm_headword, save_json, strip_html, work_dir)
+from common import (EXIT_BLOCKED, EXIT_DUPES, EXIT_UNHEALTHY, ac, in_target_language,
+                    lang_cfg, load_json,
+                    norm_headword, save_json, strip_html, word_stem, work_dir)
 from enrich import concreteness, image_term, is_noun_pos, tatoeba
 from sources import LABELS, SourceBlocked, health_check, scrape
 
@@ -104,14 +105,15 @@ def headwords(scraped):
     return hw
 
 
-def build_word(line, scraped, cfg):
+def build_word(line, scraped, code):
     """Collapse raw scraper output into the fields the card needs."""
     senses, mono, sentences, expressions, links = [], [], [], [], []
+    stem = word_stem(line)
 
     def add_sentences(lst):
         for s in lst or []:
             s = clean_sentence(s)
-            if s and s not in sentences:
+            if s and s not in sentences and in_target_language(s, code, line):
                 sentences.append(s)
 
     for src, data in scraped.items():
@@ -119,6 +121,10 @@ def build_word(line, scraped, cfg):
             links.append({"label": LABELS[src], "url": data["url"]})
         for e in data.get("entries", []):
             add_sentences(e.get("targetExampleSentences"))
+            # WordReference swaps the two columns on entries taken from its
+            # English-to-X dictionary: the X sentence is then the "native" one.
+            # Keep it only if it really uses the word.
+            add_sentences(s for s in e.get("nativeExampleSentences") or [] if stem in s.lower())
             if src in ("wordreference", "spanishdict", "linguee") and e.get("translations"):
                 senses.append({"src": src, "word": e.get("word", line), "pos": e.get("pos", ""),
                                "definition": strip_html(e.get("definition", "")),
@@ -239,14 +245,14 @@ def main():
         answered_hw = [s for s in HEADWORD_SOURCES if s in scraped]
 
         if norm_headword(ln) in headwords(scraped):
-            word = build_word(ln, scraped, cfg)
+            word = build_word(ln, scraped, code)
             if missing and not word["senses"]:
                 thin[ln] = "dictionary match but no translations without " + _labels(missing)
                 print(f"[{i}/{len(lines)}] {ln}  ⏸ too thin ({thin[ln]})", flush=True)
                 continue
             if len(word["sentences"]) < MIN_SENTENCES:
                 for s in tatoeba(ln, cfg["tatoeba"]):
-                    if s not in word["sentences"]:
+                    if s not in word["sentences"] and in_target_language(s, code, ln):
                         word["sentences"].append(s)
                         word.setdefault("tatoeba", []).append(s)
             word["images"] = image_candidates(word)

@@ -9,6 +9,8 @@ SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Per-language config. `wr` / `sd` names are what the anki-lingo scrapers expect.
 # `health` is a known-good word used to verify each source before a run.
+# `forvo_regions` is a strict allowlist of Forvo accent sections, best first: a
+# recording from any other section (another language or accent) is never used.
 LANGS = {
     "es": {
         "name": "español", "deck": "Español", "model": "Español",
@@ -26,7 +28,7 @@ LANGS = {
     },
     "pt": {
         "name": "português", "deck": "Português", "model": "Português",
-        "tatoeba": "por", "forvo_tag": "pt_br", "forvo_regions": ["pt_br", "pt"],
+        "tatoeba": "por", "forvo_tag": "pt_br", "forvo_regions": ["pt_br"],
         "piper": "pt_BR-faber-medium", "say": "Luciana",
         "sources": ["wordreference", "michaelis", "semanticar", "linguee"],
         "health": "abacaxi",
@@ -77,6 +79,62 @@ def strip_html(s):
     s = re.sub(r"<[^>]+>", " ", s)
     import html
     return re.sub(r"\s+", " ", html.unescape(s).replace("\xa0", " ")).strip()
+
+
+# Common English words that are not words in Spanish, French or Portuguese
+# (so no "a", "me", "do", "as", "on", "for", "has", "son"...). One is enough to
+# reject an example sentence, which also catches quoted English.
+ENGLISH = set("""
+the and of is was were are been being be with without this that these those there
+have had having you your yours they them their his her hers she we our its it
+because would could should can't couldn't didn't doesn't isn't wasn't won't don't
+i'm i'll i've it's he's she's what when where which who whose why how not nothing
+from into out about after before between through under over by at any every each
+much many most more very only just also then than while if my went goes going gone
+get gets got make makes made making take takes took give gives gave good bad better
+best new old people someone something always never again back down up off here
+""".split())
+# Words that show a sentence is in the target language.
+TARGET_WORDS = {
+    "es": set("""el la los las un una unos unas de del al en que y es son está están fue era ser
+        con por para como más pero su sus se lo le les mi tu yo él ella este esta eso ese esa muy
+        ya hay si cuando no nos han ha he""".split()),
+    "fr": set("""le la les un une des du de au aux en que qui et est sont était être avec pour par
+        dans sur ce cette ces il elle ils elles je tu nous vous son sa ses mon ma mes ne pas plus
+        se si mais où y leur""".split()),
+    "pt": set("""o os um uma uns umas de do da dos das em no na nos nas ao aos à às que e é são
+        está foi era ser com por para pra como mais mas seu sua seus suas se ele ela eles elas eu
+        você não já há quando meu minha este esta isso esse essa pelo pela muito tá""".split()),
+}
+TARGET_WORDS["es"] -= {"no", "he"}   # also English
+TARGET_WORDS["pt"] -= {"do", "no"}
+
+
+def _words(text):
+    return set(re.findall(r"[^\W\d_]+(?:'[^\W\d_]+)?", text.lower().replace("’", "'")))
+
+
+def has_english(sentence):
+    return bool(_words(sentence) & ENGLISH)
+
+
+def word_stem(line):
+    """Rough stem: "negligenciado" -> "negligenciad", so inflections match."""
+    w = norm_headword(line)
+    return w[:max(4, len(w) - 2)]
+
+
+def in_target_language(sentence, code, line):
+    """False if a scraped example contains English, or has nothing that marks it
+    as the target language (the card's own word, a function word, an accent)."""
+    if has_english(sentence):
+        return False
+    text = sentence.lower().replace("’", "'")
+    if word_stem(line) in text:
+        return True
+    words = _words(sentence)
+    words |= {part for w in words for part in w.split("'")}
+    return bool(words & TARGET_WORDS[code] or re.search(r"[áàâãäéèêëíîïóôõöúùûüçñœ¿¡]|\b[ldjnmtsc]'", text))
 
 
 def norm_headword(s):

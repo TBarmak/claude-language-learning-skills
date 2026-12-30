@@ -1,7 +1,8 @@
 """Pronunciation audio: Forvo (human) -> Piper (neural TTS) -> macOS say.
 
 Forvo blocking raises ForvoUnavailable so callers stop instead of silently
-swapping human recordings for TTS.
+swapping human recordings for TTS. Only recordings from the language's own
+accent sections (`forvo_regions`) count; anything else on the page is ignored.
 """
 import base64
 import os
@@ -33,7 +34,11 @@ def to_mp3(src, dst):
 
 
 def forvo(word, regions, dst):
-    """True on success, False if Forvo has no recording; raises ForvoUnavailable."""
+    """True on success, False if Forvo has no recording in one of `regions`;
+    raises ForvoUnavailable.
+
+    A Forvo page lists every language that shares the spelling ("jaula" has
+    Spanish and Portuguese sections), so other sections are never a fallback."""
     from bs4 import BeautifulSoup
     from curl_cffi import requests as cffi
 
@@ -66,8 +71,7 @@ def forvo(word, regions, dst):
                 region = cls[len("pronunciations-list-"):]
                 if region and ul.find("li"):
                     by_region.setdefault(region, ul)
-    order = list(regions) + [r for r in by_region if r not in regions]
-    for region in order:
+    for region in regions:
         ul = by_region.get(region)
         if ul is None:
             continue
