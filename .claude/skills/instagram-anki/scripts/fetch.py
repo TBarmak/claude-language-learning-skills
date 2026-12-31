@@ -30,7 +30,7 @@ def main():
         ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", vid]).decode())
     w, h = map(int, subprocess.check_output(
         ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
-         "-of", "csv=p=0:s=x", vid]).decode().strip().split("x"))
+         "-of", "csv=p=0:s=x", vid]).decode().split()[0].split("x")[:2])  # some videos print a trailing "x"
 
     rows = max(1, -(-int(dur + 1) // 8))
     run("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", vid, "-vf",

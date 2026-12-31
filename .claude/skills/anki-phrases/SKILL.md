@@ -157,6 +157,10 @@ Brazilian recordings only, `pt-pt` Portugal only, `es` Latin America then Spain,
 `en` American only. Never fall back to another section, and don't reuse older
 `pronunciation_…` clips, which predate this rule.
 
+Forvo is searched without punctuation. For phrases it is then retried without
+accents (`¿qué más pues?` is filed as `que mas pues`). Single words keep their
+accents, and `ñ` is never changed, because that would be a different word.
+
 **7a — Map the detected language to a code.** The script takes a `--lang` code,
 not the display name. Pick from:
 

@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import time
+import unicodedata
 import urllib.parse
 
 PIPER_PYTHON = os.environ.get(
@@ -31,6 +32,23 @@ def to_mp3(src, dst):
         ["ffmpeg", "-y", "-i", src, "-codec:a", "libmp3lame", "-qscale:a", "4", dst],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return r.returncode == 0 and os.path.exists(dst) and os.path.getsize(dst) > 0
+
+
+def forvo_queries(text):
+    """Spellings to try on Forvo, best first: without punctuation, then (phrases
+    only) also without accents, since "qué más pues" is filed as "que mas pues".
+    Single words keep their accents, and ñ always stays: papá/papa and año/ano
+    are different words. Non-Latin letters are left alone (Japanese が/か)."""
+    plain = " ".join(re.sub(r"[¡!¿?.…,;:\"“”«»()]", " ", text).split())
+    if not plain:
+        return []
+    if len(plain.split()) == 1:
+        return [plain]
+    bare = unicodedata.normalize("NFC", "".join(
+        c for c in re.sub(r"([ñÑ]|[^\u0000-\u024f])|(.)", lambda m: m.group(1) or unicodedata.normalize("NFD", m.group(2)),
+                          unicodedata.normalize("NFC", plain))
+        if not unicodedata.combining(c)))
+    return list(dict.fromkeys([plain, bare]))
 
 
 def forvo(word, regions, dst):
@@ -131,9 +149,9 @@ def get_audio(text, cfg, dst):
     Raises ForvoUnavailable on a Forvo block."""
     if os.path.exists(dst) and os.path.getsize(dst) > 0:
         return "cached"
-    query = re.sub(r"[¡!¿?.,;:\"«»]", "", text).strip()
-    if query and len(query.split()) <= FORVO_MAX_WORDS and forvo(query, cfg["forvo_regions"], dst):
-        return "forvo"
+    for query in forvo_queries(text):
+        if len(query.split()) <= FORVO_MAX_WORDS and forvo(query, cfg["forvo_regions"], dst):
+            return "forvo"
     if piper(text, cfg["piper"], dst):
         return "piper"
     if say(text, cfg["say"], dst):
