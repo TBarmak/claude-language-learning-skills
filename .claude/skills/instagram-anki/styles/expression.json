@@ -1,0 +1,22 @@
+{
+ "model": "IG Expression",
+ "about": "Idioms, set phrases, slang. Front: the expression + the speaker's own audio. Back: monolingual explanation (anki-phrases rules), 5 examples, the line it was said in, and a frame.",
+ "fields": [
+  "Key",
+  "Expression",
+  "Audio",
+  "Context",
+  "Explanation",
+  "Examples",
+  "Picture",
+  "Source"
+ ],
+ "templates": [
+  {
+   "name": "Expression → meaning",
+   "front": "<div class=\"x\">{{Expression}}</div>{{Audio}}",
+   "back": "{{FrontSide}}<hr id=answer><div class=\"ex\">{{Explanation}}</div><div class=\"eg\">{{Examples}}</div>{{#Context}}<div class=\"ctx\">{{Context}}</div>{{/Context}}{{Picture}}<div class=\"src\">{{Source}}</div>"
+  }
+ ],
+ "css": ".card{font-family:-apple-system,Helvetica,sans-serif;text-align:center;font-size:20px;background:#fff;color:#222}img{max-width:100%;border-radius:12px}.cmp,.src{margin-top:14px;color:#666;font-size:15px}.src a{color:#888}.night_mode .card{background:#1e1e1e;color:#eee}.x{font-size:30px;font-weight:700;color:#1d3a8a;margin:8px 0 12px}.ex{text-align:left;line-height:1.45;margin:10px 0}.eg{text-align:left;font-size:17px;line-height:1.6;color:#333;border-left:3px solid #c9d6f5;padding-left:12px;margin:12px 0}.ctx{font-style:italic;color:#555;margin:12px 0;font-size:17px}.ctx b{color:#1d3a8a;font-style:normal}.picture img,.card img{max-width:260px}.night_mode .x{color:#9db8ff}.night_mode .eg{color:#ccc}"
+}

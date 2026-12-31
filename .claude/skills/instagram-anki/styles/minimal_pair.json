@@ -1,0 +1,26 @@
+{
+ "model": "PT Minimal Pair (listening)",
+ "about": "Pairs of near-identical words that differ by one sound. One note per word; front plays the audio and shows both pictures, learner picks the meaning.",
+ "fields": [
+  "Key",
+  "Word",
+  "Meaning",
+  "Quality",
+  "Vowel",
+  "Audio",
+  "Picture",
+  "PairPicture",
+  "LabelsPicture",
+  "OtherMeaning",
+  "OtherAudio",
+  "Source"
+ ],
+ "templates": [
+  {
+   "name": "Listen → which one?",
+   "front": "{{Audio}}<div class=\"q\">Which <b>{{Word}}</b> did he say?</div>{{PairPicture}}",
+   "back": "{{Audio}}<hr id=answer><div class=\"w\">{{Word}}</div><div class=\"m\">{{Meaning}}</div><span class=\"tag {{Quality}}\">{{Quality}} {{Vowel}}</span><br>{{Picture}}<div class=\"cmp\">Compare — {{Meaning}}: {{Audio}} &nbsp; {{OtherMeaning}}: {{OtherAudio}}</div><br>{{LabelsPicture}}<div class=\"cmp\">{{Source}}</div>"
+  }
+ ],
+ "css": ".card{font-family:-apple-system,Helvetica,sans-serif;text-align:center;font-size:20px;background:#fff;color:#222}\nimg{max-width:100%;border-radius:12px}.q{color:#666;margin:10px 0}.w{font-size:34px;font-weight:700;color:#1d3a8a}\n.m{font-size:22px}.tag{display:inline-block;padding:3px 10px;border-radius:12px;font-weight:600;margin:6px}\n.open{background:#fde2c8;color:#8a4500}.closed{background:#d6e4ff;color:#1d3a8a}.cmp{margin-top:14px;color:#555;font-size:17px}\n.night_mode .card{background:#1e1e1e;color:#eee}"
+}
