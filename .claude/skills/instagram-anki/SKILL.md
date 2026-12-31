@@ -67,6 +67,8 @@ Pick a frame time where the relevant visual is on screen (picture, caption, gest
 `ffmpeg -ss <t> -i $W/reel.mp4 -frames:v 1 -vf "drawgrid=w=100:h=100:c=red@0.5" $W/grid.png` → Read it → `crop: [w, h, x, y]`.
 Talking-head reels with nothing else on screen: a full frame at the moment the item is said (width 320) is fine — it's a memory hook.
 
+When the movement matters (gestures, mouth shape, an action), use a looping GIF: give the image `start`/`end` instead of `t` (optional `fps`, default 12). Keep it to the 1–3 s of the movement, and crop out any caption that gives away the answer.
+
 ## Step 6 — Card content
 
 - **expression**: `Explanation` and `Examples` follow `.claude/skills/anki-phrases/SKILL.md` steps 4a–4d exactly (monolingual; meaning, register, frequency, region, connotation; 5 natural examples joined with `<br>`; web search when unsure; ⚠️ note when unverified). `Expression` = dictionary form if the speaker conjugated it (e.g. said "eu vou num pé e volto no outro" → "ir num pé e voltar no outro"). `Context` = the line(s) it was said in, expression in `<b>`, plus the speaker's punchline/comment if it helps.
@@ -75,7 +77,7 @@ Talking-head reels with nothing else on screen: a full frame at the moment the i
 
 ## Step 7 — Write spec and build preview
 
-Write `$W/cards.json` (format in `build.py` docstring): `style`, `deck`, `tags` (include `instagram` and the channel name), `notes[]` each with unique `key`, text `fields`, `clips` {field: {start, end}}, `images` {field: {t, crop?, width?}}. Optional `expect` per note: the exact words the clip should contain (defaults to `key`).
+Write `$W/cards.json` (format in `build.py` docstring): `style`, `deck`, `tags` (include `instagram` and the channel name), `notes[]` each with unique `key`, text `fields`, `clips` {field: {start, end}}, `images` {field: {t, crop?, width?}} (or {start, end, fps?, crop?, width?} for a GIF). Optional `expect` per note: the exact words the clip should contain (defaults to `key`).
 
 ```bash
 python3 $K/build.py $W/cards.json          # cuts media (loudness-normalized), writes + opens media/preview.html
