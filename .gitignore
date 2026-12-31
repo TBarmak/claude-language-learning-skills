@@ -11,3 +11,8 @@ temp-*.json
 
 # Input files
 *.txt
+!.claude/skills/anki-cards/requirements.txt
+
+.claude/skills/anki-cards/.venv/
+.claude/skills/anki-cards/.nltk_data/
+__pycache__/

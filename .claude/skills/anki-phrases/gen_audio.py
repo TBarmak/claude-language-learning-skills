@@ -2,12 +2,12 @@
 """Add pronunciation audio to an Anki phrases CSV.
 
 Per expression, try sources in order and stop at the first that works:
-  1. Forvo   — real human recording (logic ported from anki-lingo/forvo.py)
+  1. Forvo   — real human recording in the right language and accent (logic ported from anki-lingo/forvo.py)
   2. Piper   — neural TTS (reuses ai-language-tutor's venv + .onnx voices)
   3. macOS `say` — system voice, last-resort fallback
 
 Every clip is normalized to mp3 via ffmpeg and written to <audio-dir>. The tag
-[sound:pronunciation_<lang>_<slug>.mp3] is embedded into the explanation field
+[sound:pron_<lang>_<slug>.mp3] is embedded into the explanation field
 (right below the description) so it renders on the back of the card. Drop the
 mp3s into Anki's media folder and import the CSV.
 
@@ -38,21 +38,22 @@ PIPER_VOICES = os.environ.get(
 
 # language code -> { forvo section anchor, piper voice basename, macOS say voice }
 # `forvo` doubles as the filename language tag so a name is stable no matter
-# which source produced the clip (matches Forvo's pronunciation_<lang>_<word>).
+# which source produced the clip.
 #
 # `forvo` is the filename language tag (kept stable per language). `regions` is
-# the Forvo accent-section preference order tried when scraping; if none of them
-# has a recording, the scraper falls back to ANY region present on the page.
+# a strict allowlist of Forvo accent sections, best first. A page mixes every
+# language that shares the spelling, so if none of these has a recording the
+# clip is generated with TTS; other sections are never used.
 # Forvo splits Spanish into es_es (Spain) and es_latam (Latin America), and
-# Portuguese into pt (Portugal) and pt_br (Brazil) — a single anchor misses half.
+# Portuguese into pt_pt (Portugal) and pt_br (Brazil) — a single anchor misses half.
 LANGS = {
     "es":    {"forvo": "es_es",  "regions": ["es_latam", "es_es"], "piper": "es_ES-davefx-medium",   "say": "Monica"},
     "fr":    {"forvo": "fr",     "regions": ["fr"],                "piper": "fr_FR-siwis-medium",    "say": "Thomas"},
     "it":    {"forvo": "it",     "regions": ["it"],                "piper": "it_IT-paola-medium",    "say": "Alice"},
     "de":    {"forvo": "de",     "regions": ["de"],                "piper": "de_DE-thorsten-medium", "say": "Anna"},
-    "pt-br": {"forvo": "pt_br",  "regions": ["pt_br", "pt"],       "piper": "pt_BR-faber-medium",    "say": "Luciana"},
-    "pt-pt": {"forvo": "pt",     "regions": ["pt", "pt_br"],       "piper": None,                    "say": "Joana"},
-    "en":    {"forvo": "en_usa", "regions": ["en_usa", "en"],      "piper": "en_US-lessac-medium",   "say": "Samantha"},
+    "pt-br": {"forvo": "pt_br",  "regions": ["pt_br"],       "piper": "pt_BR-faber-medium",    "say": "Luciana"},
+    "pt-pt": {"forvo": "pt",     "regions": ["pt_pt"],       "piper": None,                    "say": "Joana"},
+    "en":    {"forvo": "en_usa", "regions": ["en_usa"],      "piper": "en_US-lessac-medium",   "say": "Samantha"},
     "ja":    {"forvo": "ja",     "regions": ["ja"],                "piper": None,                    "say": "Kyoko"},
     "zh":    {"forvo": "zh",     "regions": ["zh"],                "piper": None,                    "say": "Tingting"},
 }
@@ -110,7 +111,8 @@ def to_mp3(src, dst):
 def forvo(word, cfg, dst):
     """Download the top Forvo pronunciation and transcode to mp3.
 
-    Returns True on success, False if Forvo has no recording. Raises
+    Returns True on success, False if Forvo has no recording in one of the
+    language's `regions`. Raises
     ForvoUnavailable if Forvo blocks us (403/429/503 after retries) or is
     unreachable."""
     try:
@@ -160,11 +162,7 @@ def forvo(word, cfg, dst):
         if not by_region:
             return False  # page exists but no pronunciations
 
-        # Try the language's preferred accents first, then any remaining region.
-        order = list(cfg.get("regions", [cfg["forvo"]]))
-        order += [r for r in by_region if r not in order]
-
-        for region in order:
+        for region in cfg["regions"]:
             ul = by_region.get(region)
             if ul is None:
                 continue
@@ -271,7 +269,9 @@ def main():
         row = re.sub(r"\|(\[sound:[^\]]*\])?$", "", row)
         row = re.sub(r"<br>\[sound:[^\]]*\]", "", row)
         expr = row.split("|", 1)[0].strip()
-        fname = f"pronunciation_{cfg['forvo']}_{slug(expr)}.mp3"
+        # "pron_" marks clips fetched with the strict accent filter. Older
+        # "pronunciation_" clips may be in the wrong language: never reuse them.
+        fname = f"pron_{cfg['forvo']}_{slug(expr)}.mp3"
         dst = os.path.join(audio_dir, fname)
         tag = f"[sound:{fname}]"
 
