@@ -108,6 +108,23 @@ def to_mp3(src, dst):
 
 # --- source 1: Forvo (human recordings) -----------------------------------
 
+def forvo_queries(text):
+    """Spellings to try on Forvo, best first: without punctuation, then (phrases
+    only) also without accents, since "qué más pues" is filed as "que mas pues".
+    Single words keep their accents, and ñ always stays: papá/papa and año/ano
+    are different words. Non-Latin letters are left alone (Japanese が/か)."""
+    plain = " ".join(re.sub(r"[¡!¿?.…,;:\"“”«»()]", " ", text).split())
+    if not plain:
+        return []
+    if len(plain.split()) == 1:
+        return [plain]
+    bare = unicodedata.normalize("NFC", "".join(
+        c for c in re.sub(r"([ñÑ]|[^\u0000-\u024f])|(.)", lambda m: m.group(1) or unicodedata.normalize("NFD", m.group(2)),
+                          unicodedata.normalize("NFC", plain))
+        if not unicodedata.combining(c)))
+    return list(dict.fromkeys([plain, bare]))
+
+
 def forvo(word, cfg, dst):
     """Download the top Forvo pronunciation and transcode to mp3.
 
@@ -283,7 +300,7 @@ def main():
 
         source = None
         try:
-            got_forvo = not args.no_forvo and forvo(expr, cfg, dst)
+            got_forvo = not args.no_forvo and any(forvo(q, cfg, dst) for q in forvo_queries(expr))
         except ForvoUnavailable as e:
             # Don't degrade to TTS just because Forvo is blocking us: save
             # progress (remaining rows untouched) and stop. Rerun later; done

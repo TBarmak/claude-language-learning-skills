@@ -210,6 +210,10 @@ Forvo clip only if it is filed under one of the language's `forvo_regions` in
 | `es` | `es_latam`, then `es_es` |
 | `fr` | `fr` |
 
+Forvo is searched without punctuation. For phrases it is then retried without
+accents (`¿qué más pues?` is filed as `que mas pues`). Single words keep their
+accents, and `ñ` is never changed, because that would be a different word.
+
 If none of them has a recording, generate the audio with AI in that language's
 voice. Never fall back to another section, and never reuse older
 `pronunciation_…` clips from Anki's media: they predate this rule and may be in
